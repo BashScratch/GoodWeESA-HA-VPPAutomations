@@ -11,6 +11,9 @@ Template sensors can't be set up via the HA UI - they need to live in your confi
 - **`globird_cost_tracking.yaml`** - optional pair of sensors for live cost tracking:
   - `sensor.globird_import_price` - what a kWh of grid import costs *right now* (free window / peak / shoulder).
   - `sensor.globird_actual_hourly_cost` - your actual electricity cost in $/h: import spend plus the daily supply charge, minus export earnings (window-aware, via the export-price sensor) **minus the $1 Zero-Grid credit spread across the day**. The credit belongs in the cost model because the battery earns it every evening by holding the house off-grid through peak - leaving it out undervalues the battery by ~$365/year in any payback figure. Negative readings are the plan working. Needs four extra rate helpers - the file header has the list.
+- **`agl_battery_rewards_sensors.yaml`** - two template sensors for AGL Battery Rewards (QLD Energex windows), designed to plug directly into the Home Assistant Energy dashboard ("Use an entity with current price") alongside the `agl_*` rate helpers:
+  - `sensor.agl_import_price` - current import price in AUD/kWh (16:00-21:00 peak, 11:00-16:00 off-peak, 21:00-11:00 shoulder).
+  - `sensor.agl_export_price` - current feed-in tariff in AUD/kWh (17:00-21:00 evening FiT, 21:00-17:00 other times).
 - **`goodwe_polarity_fix.yaml`** - template sensor that corrects the active-power sign on firmware revisions that report it inverted. Optional. See the file header for how to tell if you need it.
 - **`goodwe_voltage_statistics.yaml`** - five `statistics` platform sensors that summarise grid voltage over 1-hour and 24-hour windows (min, max, mean). Pairs with [`../automations/advanced/grid_voltage_sag_alert.yaml`](../automations/advanced/grid_voltage_sag_alert.yaml) for the historical-graph half of the diagnostic picture.
 

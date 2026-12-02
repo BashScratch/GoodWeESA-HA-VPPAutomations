@@ -1,0 +1,73 @@
+# GoodWe / AGL Battery Rewards Template Sensors
+#
+# Place this under the `template:` integration in configuration.yaml, OR in
+# templates.yaml if you've split your configuration:
+#
+#   template: !include templates.yaml
+#
+# After reloading Template Entities (Developer Tools > YAML), point your
+# Home Assistant Energy dashboard grid configuration at these two entities:
+#   - Grid consumption -> "Use an entity with current price" -> sensor.agl_import_price
+#   - Return to grid   -> "Use an entity with current price" -> sensor.agl_export_price
+#
+# Notice that neither sensor has a `state_class` attribute: HA's Energy
+# dashboard expects a current-rate price entity without `state_class` (long-term
+# price statistics are not required for tariff rate entities).
+#
+# REQUIRED HELPERS (create via Settings > Devices & services > Helpers > Number,
+# box mode, AUD/kWh, incl GST - see prerequisites/04_create_helpers.md):
+#   input_number.agl_import_peak      - 16:00-21:00 import rate (e.g. 0.45386)
+#   input_number.agl_import_shoulder  - 21:00-11:00 import rate (e.g. 0.24024)
+#   input_number.agl_import_offpeak   - 11:00-16:00 import rate (e.g. 0.06633)
+#   input_number.agl_fit_evening      - 17:00-21:00 export FiT  (e.g. 0.27)
+#   input_number.agl_fit_other        - all other times FiT     (e.g. 0.03)
+#
+# OPTIONAL HELPER FOR COST-TRACKING / ENERGY USERS:
+#   input_number.agl_daily_supply     - daily supply charge AUD/day (e.g. 1.6896)
+#     Not read by the two sensors below, but handy if you add an hourly cost
+#     template sensor alongside your Energy dashboard.
+#
+# Windows below match AGL Battery Rewards on Energex (QLD, Nov 2026 quote).
+# Check your own Energy Price Fact Sheet and adjust hours/helpers if needed.
+
+- sensor:
+    # ------------------------------------------------------------------
+    # Import price right now, in AUD/kWh (incl GST):
+    #   16:00-21:00  Peak     (e.g. 45.386c/kWh)
+    #   11:00-16:00  Off-peak (e.g.  6.633c/kWh)
+    #   21:00-11:00  Shoulder (e.g. 24.024c/kWh)
+    # ------------------------------------------------------------------
+    - name: "AGL Import Price"
+      unique_id: agl_import_price
+      unit_of_measurement: "AUD/kWh"
+      device_class: monetary
+      icon: mdi:transmission-tower-import
+      state: >
+        {% set h = now().hour %}
+        {# EDIT: adjust peak (16-21) and off-peak (11-16) hours if your distributor differs #}
+        {% if 16 <= h < 21 %}
+          {{ states('input_number.agl_import_peak') | float(0.45386) }}
+        {% elif 11 <= h < 16 %}
+          {{ states('input_number.agl_import_offpeak') | float(0.06633) }}
+        {% else %}
+          {{ states('input_number.agl_import_shoulder') | float(0.24024) }}
+        {% endif %}
+
+    # ------------------------------------------------------------------
+    # Export feed-in tariff right now, in AUD/kWh:
+    #   17:00-21:00  Evening FiT (e.g. 27c/kWh, uncapped)
+    #   21:00-17:00  Other times (e.g.  3c/kWh)
+    # ------------------------------------------------------------------
+    - name: "AGL Export Price"
+      unique_id: agl_export_price
+      unit_of_measurement: "AUD/kWh"
+      device_class: monetary
+      icon: mdi:transmission-tower-export
+      state: >
+        {% set h = now().hour %}
+        {# EDIT: adjust evening FiT hours (17-21) if your offer differs #}
+        {% if 17 <= h < 21 %}
+          {{ states('input_number.agl_fit_evening') | float(0.27) }}
+        {% else %}
+          {{ states('input_number.agl_fit_other') | float(0.03) }}
+        {% endif %}

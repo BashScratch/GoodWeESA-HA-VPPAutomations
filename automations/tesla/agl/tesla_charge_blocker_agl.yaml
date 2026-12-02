@@ -1,0 +1,121 @@
+alias: "Tesla: Charge Blocker (AGL)"
+description: >
+  Hard-stops home Tesla charging outside the 11:00-16:00 cheap window with a
+  one-tap [Charge Anyway] override (handled by ../tesla_override_handler.yaml).
+  Gives two distinct messages: 16:00-21:00 warns about 45c peak import and
+  eating tonight's export; 21:00-11:00 warns about 24c shoulder import and
+  reminds you the car will start itself at 11:00 on 6.6c. Triggers when
+  charging starts mid-window, plus sweeps at 16:00:30 and 21:00:30 to catch
+  sessions surviving a boundary or restart. Master-gated and gated on
+  input_boolean.agl_enabled. Use instead of tesla_peak_charge_blocker.yaml.
+mode: queued
+max: 3
+
+# =============================================================================
+# REQUIRES: Teslemetry (paid) for yourcar_* entities, plus
+# input_boolean.agl_enabled, input_boolean.tesla_orchestrator_enabled,
+# input_boolean.tesla_charge_override, and ../tesla_override_handler.yaml.
+# Rate helpers (agl_import_peak, agl_import_shoulder, agl_import_offpeak) are
+# optional - notifications fall back to Nov 2026 QLD Energex figures if absent.
+#
+# EDIT MAP: replace `yourcar` with your car's Teslemetry slug everywhere, plus
+# the notify target below.
+# =============================================================================
+
+triggers:
+  # EDIT: your car's charging state sensor
+  - trigger: state
+    entity_id: sensor.yourcar_charging
+    to: charging
+    id: charge_started
+
+  # EDIT: sweep 30s after peak starts (AGL QLD: 16:00)
+  - trigger: time
+    at: "16:00:30"
+    id: sweep_peak
+
+  # EDIT: sweep 30s after shoulder starts (AGL QLD: 21:00)
+  - trigger: time
+    at: "21:00:30"
+    id: sweep_shoulder
+
+conditions:
+  - condition: state
+    entity_id: input_boolean.tesla_orchestrator_enabled
+    state: "on"
+  # EDIT: your car's device tracker
+  - condition: state
+    entity_id: device_tracker.yourcar_location
+    state: home
+  - condition: state
+    entity_id: input_boolean.agl_enabled
+    state: "on"
+  - condition: state
+    entity_id: input_boolean.tesla_charge_override
+    state: "off"
+  - condition: template
+    value_template: "{{ states('sensor.yourcar_charging') == 'charging' }}"
+
+actions:
+  - choose:
+
+      # HARD BLOCK - Peak / evening export window (16:00-21:00).
+      - conditions:
+          # EDIT: peak window (AGL QLD: 16:00-21:00)
+          - condition: time
+            after: "16:00:00"
+            before: "21:00:00"
+        sequence:
+          - action: switch.turn_off
+            target:
+              # EDIT: your car's charge switch
+              entity_id: switch.yourcar_charge
+            continue_on_error: true
+          # EDIT: your mobile app notify target (duplicate for extra phones)
+          - action: notify.mobile_app_your_device_name
+            data:
+              title: Tesla Peak Charging Stopped
+              message: >-
+                {% set peak_c = '%g' | format((states('input_number.agl_import_peak') | float(0.45386) * 100) | round(1)) %}
+                Tesla started charging during peak (16:00-21:00) - stopped.
+                That is {{ peak_c }}c/kWh peak, and it eats tonight's export.
+                Tap Charge Anyway if you need the range.
+              data:
+                actions:
+                  - action: TESLA_CHARGE_ANYWAY
+                    title: Charge Anyway
+                push:
+                  sound:
+                    name: default
+                tag: tesla_peak_block
+
+      # HARD BLOCK - Overnight / morning shoulder window (21:00-11:00).
+      - conditions:
+          # EDIT: shoulder window (AGL QLD: 21:00-11:00)
+          - condition: time
+            after: "21:00:00"
+            before: "11:00:00"
+        sequence:
+          - action: switch.turn_off
+            target:
+              # EDIT: your car's charge switch
+              entity_id: switch.yourcar_charge
+            continue_on_error: true
+          # EDIT: your mobile app notify target (duplicate for extra phones)
+          - action: notify.mobile_app_your_device_name
+            data:
+              title: Tesla Overnight Charging Stopped
+              message: >-
+                {% set sh_c = '%g' | format((states('input_number.agl_import_shoulder') | float(0.24024) * 100) | round(1)) %}
+                {% set op_c = '%g' | format((states('input_number.agl_import_offpeak') | float(0.06633) * 100) | round(1)) %}
+                Tesla started charging overnight - stopped. That is
+                {{ sh_c }}c/kWh shoulder, and it'll start itself at 11:00 on
+                {{ op_c }}c. Tap Charge Anyway if you need the range.
+              data:
+                actions:
+                  - action: TESLA_CHARGE_ANYWAY
+                    title: Charge Anyway
+                push:
+                  sound:
+                    name: default
+                tag: tesla_peak_block

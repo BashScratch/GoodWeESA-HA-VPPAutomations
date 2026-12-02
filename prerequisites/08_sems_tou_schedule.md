@@ -135,4 +135,47 @@ If you're running Method 4, your YAML in HA should never touch the operation mod
 - Verified both slots fire (watch battery SOC climb during free, watch grid export during peak).
 - No HA automations touching operation mode.
 
+---
+
+## AGL Battery Rewards TOU schedule
+
+If you are on **AGL Battery Rewards** (QLD, Energex) instead of GloBird Zero Hero, use these two SEMS+ TOU slots (and follow the same SEMS+ navigation steps above, including keeping operation mode untouched by HA):
+
+### Charge slot (off-peak window, 6.633c/kWh)
+
+| Setting | Value |
+|---|---|
+| **Start time** | `11:00` |
+| **End time** | `15:55` (5 min before 16:00 peak so the ~30s ramp-down stays in off-peak) |
+| **Action / Mode** | **Charge** |
+| **SOC target** | `100%` |
+| **Power source** | **Grid** (high priority) / `100%` Grid Import Charging Power |
+| **Days / Months** | All days (Mon-Sun), all months |
+
+### Discharge slot (evening FiT window, 27c/kWh)
+
+| Setting | Value |
+|---|---|
+| **Start time** | `17:00` |
+| **End time** | `20:59` |
+| **Action / Mode** | **Discharge** |
+| **Power** | `100%` of inverter output (covers house first, exports the remainder) |
+| **Discharge SOC limit** | `10%` for **Method 4** (blackout reserve - HA stops grid export at 20% while TOU keeps covering the house; expected to hold at 10% on current firmware <!-- TBC week 1: confirm in-TOU Discharge SOC limit holds at 10% on this firmware -->); or `20%` for **Method 1 (App-only)** |
+| **Days / Months** | All days (Mon-Sun), all months |
+
+Also set your on-grid depth of discharge (`number.goodwe_depth_of_discharge_on_grid`, or the on-grid depth-of-discharge setting in the app) to **90%** (leaving a **10%** blackout reserve).
+
+### AGL daily timing overview (Method 4)
+
+| Time | What fires | Who runs it |
+|---|---|---|
+| 00:01 | Midnight reset (clears skip and storm hold; fast-charging switch off) | HA |
+| 11:00 | Charge TOU slot starts (battery charges to 100% on 6.6c off-peak + solar) | Inverter firmware |
+| 15:55 | Charge TOU slot ends (5 min early for ~30s wind-down) | Inverter firmware |
+| 16:59 | Pre-evening arm (HA verifies export-limit switch and sets `agl_max_export` or `0`) | HA |
+| 17:00 | Discharge TOU slot starts (house first, remainder exported at 27c) | Inverter firmware |
+| SoC &lt; floor | HA drops `number.goodwe_grid_export_limit` to `0`; TOU keeps covering house | HA + Firmware |
+| 20:59 | Discharge TOU slot ends | Inverter firmware |
+| 21:01 | HA restores `number.goodwe_grid_export_limit` to `agl_max_export` | HA |
+
 Next: [First-run checklist](./09_first_run_checklist.md).

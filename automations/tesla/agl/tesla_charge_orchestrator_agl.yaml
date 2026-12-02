@@ -1,0 +1,344 @@
+alias: "Tesla: Charge Orchestrator (AGL)"
+description: >
+  Master-gated Tesla charge control for AGL Battery Rewards (11:00-16:00
+  off-peak window at 6.6c/kWh). Charges at dynamic amps - full amps unless the
+  house battery is projected to miss input_number.agl_batt_window_target (100%)
+  by 16:00, in which case the car gets only the surplus, tiered 32/24/16/8A
+  (DC solar counts toward the battery's budget). Re-evaluated hourly inside the
+  window (12:00, 13:00, 14:00, 15:00). Optional input_boolean.tesla_car_first_today
+  forces max amps for the day and clears automatically at 16:00.
+
+  At 16:00: hard stop for the 45c peak and evening export window. No overnight
+  trickle (overnight shoulder import is 24c and the house battery is normally at
+  its reserve by morning).
+
+  Every turn_on waits for the car to report exactly 'stopped', settles 15s,
+  and re-checks before sending - Tesla rejects a start from any other state,
+  and cars routinely start themselves the instant a window opens.
+
+  The override boolean suspends all charge control; it auto-clears at 11:00
+  (next cheap window) and on unplug. Every car command is guarded (only sent
+  when the state actually differs) to minimise Tesla API calls. Gated on both
+  input_boolean.tesla_orchestrator_enabled and input_boolean.agl_enabled. Use
+  this instead of the GloBird orchestrator, not alongside it.
+mode: queued
+max: 10
+
+# =============================================================================
+# REQUIRES: Teslemetry (paid) for all yourcar_* entities. The Wall Connector
+# integration alone is read-only and cannot drive any of this.
+#
+# REQUIRED HELPERS (create via Settings > Devices & services > Helpers):
+#   input_boolean.agl_enabled                  - master AGL toggle
+#   input_boolean.tesla_orchestrator_enabled   - Tesla master switch (create OFF)
+#   input_boolean.tesla_charge_override        - suspend-control toggle (off)
+#   input_number.tesla_charge_limit_target     - car charge limit % (90; LFP can run 100)
+#   input_number.tesla_freewindow_max_amps     - cheap-window ceiling (32)
+#   input_number.agl_batt_window_target        - house battery SOC target by 16:00 (100)
+#
+# OPTIONAL HELPER:
+#   input_boolean.tesla_car_first_today        - flip ON to give the car max amps
+#                                                regardless of house battery projection;
+#                                                auto-clears at 16:00 (leave uncreated
+#                                                if not needed)
+#
+# EDIT MAP: replace `yourcar` with your car's Teslemetry slug everywhere,
+# plus the GoodWe sensors and site constants flagged below.
+# =============================================================================
+
+triggers:
+  # EDIT: cheap window start (AGL QLD: 11:00)
+  - trigger: time
+    at: "11:00:00"
+    id: window_start
+
+  # EDIT: cheap window hourly re-evaluations
+  - trigger: time
+    at: "12:00:00"
+    id: amp_eval_1
+
+  - trigger: time
+    at: "13:00:00"
+    id: amp_eval_2
+
+  - trigger: time
+    at: "14:00:00"
+    id: amp_eval_3
+
+  - trigger: time
+    at: "15:00:00"
+    id: amp_eval_4
+
+  # EDIT: cheap window end / peak start (AGL QLD: 16:00)
+  - trigger: time
+    at: "16:00:00"
+    id: window_end
+
+  # EDIT: your car's charge cable sensor
+  - trigger: state
+    entity_id: binary_sensor.yourcar_charge_cable
+    to: "on"
+    id: plug_in
+
+  # EDIT: your car's charge cable sensor
+  - trigger: state
+    entity_id: binary_sensor.yourcar_charge_cable
+    to: "off"
+    id: unplugged
+
+  # Optional Car First Today toggle (safe if helper is not created)
+  - trigger: state
+    entity_id: input_boolean.tesla_car_first_today
+    to: "on"
+    id: car_first_on
+
+conditions:
+  # Master switches: stage behind tesla_orchestrator_enabled and gate on agl_enabled.
+  - condition: state
+    entity_id: input_boolean.tesla_orchestrator_enabled
+    state: "on"
+  - condition: state
+    entity_id: input_boolean.agl_enabled
+    state: "on"
+
+actions:
+  # 11:00 clears yesterday's override before evaluating the new cheap window.
+  - if:
+      - condition: trigger
+        id: window_start
+    then:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.tesla_charge_override
+
+  - choose:
+
+      # ==========================================================
+      # UNPLUGGED - clear the override. An override is a statement
+      # about THIS charging session; pulling the cable ends it.
+      # ==========================================================
+      - conditions:
+          - condition: trigger
+            id: unplugged
+        sequence:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.tesla_charge_override
+
+      # ==========================================================
+      # CHEAP WINDOW START (or plug-in / Car First Today 11:00-15:55)
+      # Set the charge limit, compute dynamic amps, start charging.
+      # ==========================================================
+      - conditions:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: window_start
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id:
+                      - plug_in
+                      - car_first_on
+                  # EDIT: cheap window start and 5 min before end
+                  - condition: time
+                    after: "11:00:00"
+                    before: "15:55:00"
+          # EDIT: your car's device tracker
+          - condition: state
+            entity_id: device_tracker.yourcar_location
+            state: home
+          # EDIT: your car's charge cable sensor
+          - condition: state
+            entity_id: binary_sensor.yourcar_charge_cable
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.tesla_charge_override
+            state: "off"
+        sequence:
+          - variables:
+              # ------------------------------------------------------
+              # DYNAMIC AMPS. Highest current the site can give the car
+              # without the house battery missing agl_batt_window_target
+              # by 16:00 (or max amps if Car First Today is on).
+              #
+              # EDIT the four site constants in the template below:
+              #   grid_cap    - grid import cap in kW (14.1 = QLD 63A 1-phase)
+              #   kw_per_amp  - kW per amp at nominal voltage (0.235 = 235V)
+              #   batt_kwh    - house battery usable kWh (48)
+              #   batt_max_kw - house battery max charge rate in kW (10)
+              #
+              # EDIT also: goodwe_* sensors (may have _2 suffix) and
+              # sensor.house_consumption_excl_ev (MUST exclude EV load).
+              # ------------------------------------------------------
+              amps_calc: >-
+                {% set grid_cap = 14.1 %}
+                {% set kw_per_amp = 0.235 %}
+                {% set batt_kwh = 48 %}
+                {% set batt_max_kw = 10 %}
+                {# EDIT: your GoodWe SOC, excl-EV house load, and PV sensors #}
+                {% set batt = states('sensor.goodwe_battery_state_of_charge') | float(0) %}
+                {% set target = states('input_number.agl_batt_window_target') | float(100) %}
+                {% set house = states('sensor.house_consumption_excl_ev') | float(600) / 1000 %}
+                {% set pv = states('sensor.goodwe_pv_power_total') | float(0) / 1000 %}
+                {% set maxamps = states('input_number.tesla_freewindow_max_amps') | int(32) %}
+                {% set maxcap = state_attr('number.yourcar_charge_current', 'max') | int(32) %}
+                {% if maxcap < 5 %}{% set maxcap = 32 %}{% endif %}
+                {% set car_first = is_state('input_boolean.tesla_car_first_today', 'on') %}
+                {# EDIT: cheap window end #}
+                {% set hours = [((today_at('16:00') - now()).total_seconds() / 3600), 0.25] | max %}
+                {% set batt_kw = [batt_max_kw, grid_cap - house - (maxamps * kw_per_amp) + pv] | min %}
+                {% set projected = batt + batt_kw * hours * 0.95 / batt_kwh * 100 %}
+                {% if projected >= target or car_first %}{{ [maxamps, maxcap] | min }}
+                {% else %}
+                {% set need_kw = (target - batt) / 100 * batt_kwh / hours / 0.95 %}
+                {% set allow = (grid_cap - house + pv - need_kw) / kw_per_amp %}
+                {% if allow >= 32 %}{% set tier = 32 %}
+                {% elif allow >= 24 %}{% set tier = 24 %}
+                {% elif allow >= 16 %}{% set tier = 16 %}
+                {% else %}{% set tier = 8 %}{% endif %}
+                {{ [tier, maxamps, maxcap] | min }}
+                {% endif %}
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ states('number.yourcar_charge_limit') | int(0) !=
+                     states('input_number.tesla_charge_limit_target') | int(90) }}
+            then:
+              - action: number.set_value
+                target:
+                  # EDIT: your car's charge limit entity
+                  entity_id: number.yourcar_charge_limit
+                data:
+                  value: "{{ states('input_number.tesla_charge_limit_target') | int(90) }}"
+                continue_on_error: true
+          - if:
+              - condition: template
+                value_template: "{{ states('number.yourcar_charge_current') | int(0) != amps_calc | int }}"
+            then:
+              - action: number.set_value
+                target:
+                  # EDIT: your car's charge current entity
+                  entity_id: number.yourcar_charge_current
+                data:
+                  value: "{{ amps_calc | int }}"
+                continue_on_error: true
+          - if:
+              # EDIT: your car's charging state and battery level sensors
+              - condition: state
+                entity_id: sensor.yourcar_charging
+                state: stopped
+              - condition: numeric_state
+                entity_id: sensor.yourcar_battery_level
+                below: input_number.tesla_charge_limit_target
+            then:
+              - delay:
+                  seconds: 15
+              # EDIT: your car's charging state sensor
+              - condition: state
+                entity_id: sensor.yourcar_charging
+                state: stopped
+              - action: switch.turn_on
+                target:
+                  # EDIT: your car's charge switch
+                  entity_id: switch.yourcar_charge
+                continue_on_error: true
+
+      # ==========================================================
+      # MID-WINDOW RE-EVALUATIONS (12:00, 13:00, 14:00, 15:00)
+      # Solar and house load move; recompute the amps. Only touches
+      # the current, and only if the car is actually charging.
+      # ==========================================================
+      - conditions:
+          - condition: trigger
+            id:
+              - amp_eval_1
+              - amp_eval_2
+              - amp_eval_3
+              - amp_eval_4
+          # EDIT: your car's device tracker
+          - condition: state
+            entity_id: device_tracker.yourcar_location
+            state: home
+          - condition: state
+            entity_id: input_boolean.tesla_charge_override
+            state: "off"
+          - condition: template
+            value_template: "{{ states('sensor.yourcar_charging') == 'charging' }}"
+        sequence:
+          - variables:
+              # Same formula as window_start - keep constants in sync.
+              amps_calc: >-
+                {% set grid_cap = 14.1 %}
+                {% set kw_per_amp = 0.235 %}
+                {% set batt_kwh = 48 %}
+                {% set batt_max_kw = 10 %}
+                {# EDIT: your GoodWe SOC, excl-EV house load, and PV sensors #}
+                {% set batt = states('sensor.goodwe_battery_state_of_charge') | float(0) %}
+                {% set target = states('input_number.agl_batt_window_target') | float(100) %}
+                {% set house = states('sensor.house_consumption_excl_ev') | float(600) / 1000 %}
+                {% set pv = states('sensor.goodwe_pv_power_total') | float(0) / 1000 %}
+                {% set maxamps = states('input_number.tesla_freewindow_max_amps') | int(32) %}
+                {% set maxcap = state_attr('number.yourcar_charge_current', 'max') | int(32) %}
+                {% if maxcap < 5 %}{% set maxcap = 32 %}{% endif %}
+                {% set car_first = is_state('input_boolean.tesla_car_first_today', 'on') %}
+                {# EDIT: cheap window end #}
+                {% set hours = [((today_at('16:00') - now()).total_seconds() / 3600), 0.25] | max %}
+                {% set batt_kw = [batt_max_kw, grid_cap - house - (maxamps * kw_per_amp) + pv] | min %}
+                {% set projected = batt + batt_kw * hours * 0.95 / batt_kwh * 100 %}
+                {% if projected >= target or car_first %}{{ [maxamps, maxcap] | min }}
+                {% else %}
+                {% set need_kw = (target - batt) / 100 * batt_kwh / hours / 0.95 %}
+                {% set allow = (grid_cap - house + pv - need_kw) / kw_per_amp %}
+                {% if allow >= 32 %}{% set tier = 32 %}
+                {% elif allow >= 24 %}{% set tier = 24 %}
+                {% elif allow >= 16 %}{% set tier = 16 %}
+                {% else %}{% set tier = 8 %}{% endif %}
+                {{ [tier, maxamps, maxcap] | min }}
+                {% endif %}
+          - if:
+              - condition: template
+                value_template: "{{ states('number.yourcar_charge_current') | int(0) != amps_calc | int }}"
+            then:
+              - action: number.set_value
+                target:
+                  # EDIT: your car's charge current entity
+                  entity_id: number.yourcar_charge_current
+                data:
+                  value: "{{ amps_calc | int }}"
+                continue_on_error: true
+
+      # ==========================================================
+      # CHEAP WINDOW END (16:00) - hard stop and reset Car First.
+      # Peak is 45c (16:00-21:00) and shoulder is 24c (21:00-11:00),
+      # so there is no overnight trickle on AGL.
+      # ==========================================================
+      - conditions:
+          - condition: trigger
+            id: window_end
+        sequence:
+          - if:
+              - condition: state
+                entity_id: input_boolean.tesla_car_first_today
+                state: "on"
+            then:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.tesla_car_first_today
+                continue_on_error: true
+          - if:
+              # EDIT: your car's device tracker
+              - condition: state
+                entity_id: device_tracker.yourcar_location
+                state: home
+              - condition: state
+                entity_id: input_boolean.tesla_charge_override
+                state: "off"
+              - condition: template
+                value_template: "{{ states('sensor.yourcar_charging') == 'charging' }}"
+            then:
+              - action: switch.turn_off
+                target:
+                  # EDIT: your car's charge switch
+                  entity_id: switch.yourcar_charge
+                continue_on_error: true

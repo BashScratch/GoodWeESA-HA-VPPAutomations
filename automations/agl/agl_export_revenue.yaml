@@ -1,0 +1,154 @@
+alias: "GoodWe ESA: AGL Daily Export Revenue"
+description: >-
+  Optional nightly export-revenue calculator for AGL Battery Rewards. Snapshots
+  the GoodWe meter total-export counter at 00:00, 17:00, and 21:00. At 21:00,
+  prices evening export (17:00-21:00) at input_number.agl_fit_evening and
+  daytime export (00:00-17:00) at input_number.agl_fit_other, updates today's
+  and cumulative revenue helpers, and sends a phone notification. Uses
+  yesterday's 21:00 snapshot to detect stale or missed earlier snapshots (the
+  lifetime meter counter only increases). Gated on input_boolean.agl_enabled.
+mode: single
+
+# =============================================================================
+# REQUIRED HELPERS (create via Settings > Devices & services > Helpers):
+#   input_boolean.agl_enabled              - master AGL toggle
+#   input_number.agl_fit_evening           - evening FiT $/kWh (e.g. 0.27)
+#   input_number.agl_fit_other             - other-times FiT $/kWh (e.g. 0.03)
+#   input_number.agl_export_snap_0000      - 00:00 meter snapshot (kWh, 0-1000000)
+#   input_number.agl_export_snap_1700      - 17:00 meter snapshot (kWh, 0-1000000)
+#   input_number.agl_export_snap_2100      - 21:00 meter snapshot (kWh, 0-1000000,
+#                                            leave at 0 before first run)
+#   input_number.agl_export_revenue_today  - today's export revenue (AUD)
+#   input_number.agl_export_revenue_total  - cumulative export revenue (AUD)
+#
+# REQUIRED GOODWE SENSOR:
+#   sensor.goodwe_meter_total_energy_export - use the METER export counter, not
+#     the inverter's total energy export (which counts battery discharge to your
+#     own house loads).
+#
+# NOTE ON STALE-SNAPSHOT GUARD:
+#   All deltas are computed BEFORE overwriting agl_export_snap_2100. If HA was
+#   down at 17:00 (or 00:00), that snapshot stays below yesterday's 21:00 value,
+#   so the affected slice is zeroed and the notification adds "(partial)".
+#   One known edge case: a zero-export skip night followed by a missed 17:00
+#   snapshot the next day leaves the old 17:00 value equal to prev_2100.
+#   Export after 21:00 is ignored (no PV and the TOU slot has closed).
+# =============================================================================
+
+triggers:
+  - trigger: time
+    at: "00:00:00"
+    id: snap_0000
+
+  # EDIT: start of your evening FiT window (AGL QLD: 17:00)
+  - trigger: time
+    at: "17:00:00"
+    id: snap_1700
+
+  # EDIT: end of your evening FiT window (AGL QLD: 21:00)
+  - trigger: time
+    at: "21:00:00"
+    id: snap_2100
+
+conditions:
+  - condition: state
+    entity_id: input_boolean.agl_enabled
+    state: "on"
+
+actions:
+  # EDIT: your GoodWe METER total energy export sensor (here and in every snapshot below)
+  - wait_template: "{{ is_number(states('sensor.goodwe_meter_total_energy_export')) }}"
+    timeout: "00:02:00"
+    continue_on_timeout: true
+
+  - if:
+      - condition: not
+        conditions:
+          - condition: template
+            value_template: "{{ is_number(states('sensor.goodwe_meter_total_energy_export')) }}"
+    then:
+      - stop: Meter export sensor unavailable
+
+  - choose:
+      - alias: Midnight export snapshot
+        conditions:
+          - condition: trigger
+            id: snap_0000
+        sequence:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.agl_export_snap_0000
+            data:
+              value: "{{ states('sensor.goodwe_meter_total_energy_export') | float(0) }}"
+
+      - alias: Pre-evening export snapshot
+        conditions:
+          - condition: trigger
+            id: snap_1700
+        sequence:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.agl_export_snap_1700
+            data:
+              value: "{{ states('sensor.goodwe_meter_total_energy_export') | float(0) }}"
+
+      - alias: 21:00 calculate daily revenue and notify
+        conditions:
+          - condition: trigger
+            id: snap_2100
+        sequence:
+          # Compute all variables BEFORE overwriting agl_export_snap_2100.
+          - variables:
+              now_exp: "{{ states('sensor.goodwe_meter_total_energy_export') | float(0) }}"
+              prev_2100: "{{ states('input_number.agl_export_snap_2100') | float(0) }}"
+              s0000: "{{ states('input_number.agl_export_snap_0000') | float(0) }}"
+              s1700: "{{ states('input_number.agl_export_snap_1700') | float(0) }}"
+              s1700_ok: "{{ s1700 | float(0) > 0 and s1700 | float(0) >= prev_2100 | float(0) and now_exp | float(0) >= s1700 | float(0) }}"
+              s0000_ok: "{{ s0000 | float(0) > 0 and s0000 | float(0) >= prev_2100 | float(0) and s1700_ok and s1700 | float(0) >= s0000 | float(0) }}"
+              eve_kwh: "{{ [(now_exp | float(0) - s1700 | float(0)), 0] | max | round(2) if s1700_ok else 0 }}"
+              day_kwh: "{{ [(s1700 | float(0) - s0000 | float(0)), 0] | max | round(2) if s0000_ok else 0 }}"
+              fit_eve: "{{ states('input_number.agl_fit_evening') | float(0.27) }}"
+              fit_other: "{{ states('input_number.agl_fit_other') | float(0.03) }}"
+              eve_rev: "{{ (eve_kwh | float(0) * fit_eve | float(0.27)) | round(2) }}"
+              day_rev: "{{ (day_kwh | float(0) * fit_other | float(0.03)) | round(2) }}"
+              total_rev: "{{ (eve_rev | float(0) + day_rev | float(0)) | round(2) }}"
+              partial: "{{ (not s1700_ok) or (not s0000_ok) }}"
+              eve_c: "{{ '%g' | format((fit_eve | float(0.27) * 100) | round(2)) }}"
+              other_c: "{{ '%g' | format((fit_other | float(0.03) * 100) | round(2)) }}"
+
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.agl_export_snap_2100
+            data:
+              value: "{{ now_exp | float(0) }}"
+
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.agl_export_revenue_today
+            data:
+              value: "{{ total_rev | float(0) }}"
+
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.agl_export_revenue_total
+            data:
+              value: >-
+                {{ (states('input_number.agl_export_revenue_total') | float(0) + total_rev | float(0)) | round(2) }}
+
+          # EDIT: your mobile app notify target
+          - action: notify.mobile_app_your_device_name
+            data:
+              title: "Tonight's Export Revenue{{ ' (partial)' if partial else '' }}"
+              message: >-
+                {%- if s1700_ok and s0000_ok -%}
+                Evening {{ eve_kwh }} kWh at {{ eve_c }}c = ${{ '%.2f' | format(eve_rev | float(0)) }}.
+                Daytime {{ day_kwh }} kWh at {{ other_c }}c = ${{ '%.2f' | format(day_rev | float(0)) }}.
+                Total ${{ '%.2f' | format(total_rev | float(0)) }}.
+                {%- elif s1700_ok -%}
+                Evening {{ eve_kwh }} kWh at {{ eve_c }}c = ${{ '%.2f' | format(eve_rev | float(0)) }}.
+                Daytime not counted (00:00 snapshot stale or missing).
+                Total ${{ '%.2f' | format(total_rev | float(0)) }}.
+                {%- else -%}
+                Evening and daytime not counted (17:00 snapshot stale or missing).
+                Total $0.00.
+                {%- endif -%}
