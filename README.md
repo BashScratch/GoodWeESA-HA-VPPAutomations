@@ -2,11 +2,11 @@
 
 Home Assistant YAML, template sensors, and strategy guides for GoodWe ESA-series inverters connected to Virtual Power Plants or dynamic wholesale energy plans.
 
-Current focus: **GloBird Zero Hero**. The repo is structured so other providers (Amber Electric, Energy Locals, and friends) can slot in cleanly when guides for them are written.
+Current coverage: **GloBird Zero Hero**, with an **AGL Battery Rewards** guide in progress. The repo is structured so other providers (Amber Electric, Energy Locals, and friends) can slot in cleanly when guides for them are written.
 
 This is a work in progress. Things will change. Read the disclaimer at the bottom before wiring any of this into a live inverter.
 
-**On a different VPP plan?** This repo only covers GloBird Zero Hero because that's what I'm on - but the structure is built to take more providers (Amber, Energy Locals, OVO, whatever). If you've worked out the windows/rates/quirks for another plan and want to write it up in this style, PRs are welcome. See [Contributing](#contributing-issues-suggestions) below for how a new provider folder should be shaped.
+**On a different VPP plan?** This repo covers GloBird Zero Hero because that's what the reference install ran on until December 2026. It has since moved to AGL Battery Rewards, and an AGL guide will follow once it has a week of live results behind it. The structure is built to take more providers (Amber, Energy Locals, OVO, whatever). If you've worked out the windows/rates/quirks for another plan and want to write it up in this style, PRs are welcome. See [Contributing](#contributing-issues-suggestions) below for how a new provider folder should be shaped.
 
 ---
 
@@ -147,12 +147,6 @@ Open an issue on GitHub for bugs, corrections, or "this entity doesn't exist any
 - Doesn't need to be perfect or complete on the first pass - a Method-1-equivalent app-only baseline for a new provider is a useful contribution on its own, same as this repo started with GloBird.
 
 If you're not sure whether something fits, open an issue first and we can figure out the shape together before you write a folder's worth of YAML.
-
----
-
-## If this saved you time (optional)
-
-If this guide helped and you're not on GloBird yet, you can sign up via my referral link and we both get $50 credit: <https://quote.globirdenergy.com.au/quote?pcode=refer&ref=H053S1>. Completely optional - the guide and all the YAML in this repo work exactly the same whether you use the link or not. No pressure either way; I'm working on these automations for myself anyway, and I kept seeing the same questions come up in the GoodWe ESA group, so I figured I'd write the lot up in one place.
 
 ---
 
