@@ -2,6 +2,8 @@
 
 This folder contains four methods for managing a GoodWe ESA hybrid inverter on the **GloBird Zero Hero** plan. Method 1 is app-only (no Home Assistant required). Methods 2, 3, and 4 add HA on top in different ways.
 
+> **Last verified on a live install: November 2026.** The reference install this guide was built and tested on moved from GloBird to AGL Battery Rewards in December 2026. Everything here was checked against it up to then, but later changes to the Zero Hero plan or the GoodWe apps won't be picked up first-hand. If you're on Zero Hero and something has drifted, an issue or PR is welcome.
+
 Start here before copying any YAML. The wrong method for your setup will either break your SEMS+ schedules or, in the worst case, miss the peak window entirely and quietly cost you money.
 
 ---
