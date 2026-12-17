@@ -32,13 +32,15 @@ Set the inverter's working mode to **TOU** (called "Economic Mode" on older app 
 | **Discharge SOC limit** | `20%` (tune to your overnight load) |
 | **Repeat** | All months, all days (Mon-Sun) |
 
-### 3. Blackout reserve (depth of discharge)
+### 3. Overnight floor and outage reserve (depth of discharge)
 
-In the app's battery settings (separate from the TOU dialog - the exact menu name varies between app versions), set your on-grid depth of discharge to **90%** (a **10%** blackout reserve floor). This sits underneath the 20% TOU Discharge SOC limit so the battery can still cover overnight shoulder loads down to 10% after 21:00.
+In the app's battery settings (separate from the TOU dialog - the exact menu name varies between app versions), set your on-grid depth of discharge to **90%** (a **10%** overnight floor). This sits underneath the 20% TOU Discharge SOC limit so the battery can still cover overnight shoulder loads down to 10% after 21:00.
+
+Set the backup (off-grid) depth of discharge a few points higher, for example **95%**. Only the gap between the two is kept for a blackout: if both match, a grid drop at 3am finds the battery on its floor with nothing left to carry the house. See the [strategy guide](../README.md#overnight-floor-and-outage-reserve-two-dod-settings) for more.
 
 ## Important concepts and trade-offs
 
-- **The 20% gap before 21:00:** With an app-only 20% Discharge SOC limit, once the battery hits 20% during 17:00-20:59 the TOU discharge slot is expected to stop discharging completely, leaving the house importing from the grid at **45.386c/kWh** until 21:00 <!-- TBC week 1: check how often a 20% in-TOU stop leaves the house importing before 21:00 -->. (This is the main reason [Method 4 (Hybrid)](../method4_hybrid/) exists: HA drops only the grid export limit to `0` at 20% while keeping the TOU slot at 10%, so the battery keeps covering the house through to 21:00.)
+- **The 20% gap before 21:00:** With an app-only 20% Discharge SOC limit, once the battery hits 20% during 17:00-20:59 the TOU discharge slot is expected to stop discharging completely, leaving the house importing from the grid at **45.386c/kWh** until 21:00. We haven't run Method 1 on the reference install, but its Method 4 data shows how often this would bite: the battery reached 20% between 20:28 and 20:50 on every normal night of its first fortnight. With a similar pack and evening load, expect the last 10-30 minutes of most evenings on 45c grid power. (This is the main reason [Method 4 (Hybrid)](../method4_hybrid/) exists: HA drops only the grid export limit to `0` at 20% while keeping the TOU slot at 10%, so the battery keeps covering the house through to 21:00.)
 - **"Discharge power" means total inverter output, not grid export.** Setting Discharge Power to 100% lets the inverter cover household load first and send the remainder to the grid up to your inverter rating or site export limit.
 - **Export limits in SEMS+:** Your site export limit (configured at install or via installer Soft Power Limit in SolarGo) still caps grid export. SEMS+ has an in-TOU **Export Power Limit** field that is rolling out unevenly across accounts and firmware revisions - if yours shows it and you want to cap export below your site approval, test one evening before relying on it (see [Method 1 GloBird](../../globird/method1_app_only/) for the full Soft Power Limit notes).
 - **No dynamic nights:** No one-tap skip, no 45% storm hold, no Away Mode floor, and no nightly revenue notification.

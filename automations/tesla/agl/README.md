@@ -12,7 +12,7 @@ Before starting here, read the parent [Tesla Charge Orchestration README](../REA
 | Hourly amp re-evals | 13:00, 14:00 | **12:00, 13:00, 14:00, 15:00** |
 | House battery window target | `tesla_house_batt_window_target` (`55%`) | **`input_number.agl_batt_window_target` (`100%`)** by 16:00 |
 | Optional car priority | Not present | **`input_boolean.tesla_car_first_today`** (forces max amps, clears 16:00) |
-| Overnight trickle | 23:00-11:45 behind two floors + morning floor | **Removed** (24c overnight shoulder; battery hits reserve by morning) |
+| Overnight trickle | 23:00-11:45 behind two floors + morning floor | **Removed** (24c overnight shoulder; battery hits its DoD floor by morning) |
 | Charge blocker | Hard block 17:56-21:01; info notify 16:00-17:56 & 21:01-23:00 | **Hard block outside 11:00-16:00** (45c peak message 16-21; 24c shoulder message 21-11) |
 | Override auto-clear | 23:00 or unplug | **11:00** (next cheap window) or unplug |
 | Plan master gate | `input_boolean.zero_hero_enabled` | **`input_boolean.agl_enabled`** (orchestrator and blocker both check it) |

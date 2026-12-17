@@ -100,9 +100,9 @@ If you want to chase this opportunistically, the technique is: watch AEMO spot p
 | Evening FiT | AGL's premium feed-in tariff from 17:00-21:00 (27c/kWh in the Nov 2026 Energex quote, uncapped and variable on 5 business days' notice; 3c/kWh at all other times). |
 | Off-peak / shoulder / peak (AGL) | AGL's three import windows (Energex Nov 2026): **off-peak** 11:00-16:00 (6.633c/kWh, battery and EV refill), **peak** 16:00-21:00 (45.386c/kWh), and **shoulder** 21:00-11:00 (24.024c/kWh, overnight and morning). |
 | HA-owned stop | Method 4's AGL split: the SEMS+ TOU discharge slot sits at a 10% Discharge SOC limit, while HA drops `number.goodwe_grid_export_limit` to `0` at a 20% floor. Grid export stops at 20%, and the TOU slot is designed to keep covering household loads until 21:00 instead of the house importing at the peak rate. |
-| Storm hold | One-night toggle (`input_boolean.agl_storm_hold`) that raises tonight's HA export stop to `agl_storm_floor_soc` (45%, or `agl_away_storm_floor_soc` 20% while away) and auto-clears at 00:01. Export-only: overnight house load still discharges below 45% toward the blackout reserve. |
+| Storm hold | One-night toggle (`input_boolean.agl_storm_hold`) that raises tonight's HA export stop to `agl_storm_floor_soc` (45%, or `agl_away_storm_floor_soc` 20% while away) and auto-clears at 00:01. Export-only: overnight house load still discharges below 45% toward the on-grid DoD floor. |
 | Away floor | Lower evening export floor (`input_number.agl_away_floor_soc`, default 10%) used when `input_boolean.away_mode` is on, because an empty house only runs baseline loads overnight. |
-| Blackout reserve / DoD | The minimum battery reserve kept for grid outages, set via `number.goodwe_depth_of_discharge_on_grid` (or the on-grid depth-of-discharge setting in the app). Setting DoD on-grid to `90` leaves a `10%` blackout reserve. |
+| Overnight floor / outage reserve | Two depth-of-discharge settings. On-grid DoD (`number.goodwe_depth_of_discharge_on_grid`) is how low the battery runs while the grid is up - `90` leaves a 10% overnight floor. Backup DoD (`number.goodwe_depth_of_discharge_backup`) is how low it can go in an outage. Only the gap between them is kept for a blackout; if they match, there is no outage reserve. |
 
 ---
 

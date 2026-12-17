@@ -6,7 +6,7 @@ Current coverage: **GloBird Zero Hero** and **AGL Battery Rewards**. The repo is
 
 This is a work in progress. Things will change. Read the disclaimer at the bottom before wiring any of this into a live inverter.
 
-**On a different VPP plan?** This repo covers **GloBird Zero Hero** (what the reference install ran on until December 2026) and **AGL Battery Rewards** (what the reference install cut over to in December 2026; week-one behaviour is marked TBC where live verification is still running). The structure is built to take more providers (Amber, Energy Locals, OVO, whatever). If you've worked out the windows/rates/quirks for another plan and want to write it up in this style, PRs are welcome. See [Contributing](#contributing-issues-suggestions) below for how a new provider folder should be shaped.
+**On a different VPP plan?** This repo covers **GloBird Zero Hero** (what the reference install ran on until December 2026) and **AGL Battery Rewards** (what the reference install cut over to in December 2026; the AGL docs are checked against its first 16 days of live running). The structure is built to take more providers (Amber, Energy Locals, OVO, whatever). If you've worked out the windows/rates/quirks for another plan and want to write it up in this style, PRs are welcome. See [Contributing](#contributing-issues-suggestions) below for how a new provider folder should be shaped.
 
 ---
 

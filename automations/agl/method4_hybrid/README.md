@@ -9,9 +9,9 @@ HA never touches `select.goodwe_inverter_operation_mode`, so your SEMS+ TOU sche
 ## What it does
 
 1. **SEMS+ TOU charge (11:00-15:55):** Charges the battery to 100% from grid (6.633c/kWh off-peak) and solar, ending 5 minutes early so the inverter's ~30-second ramp-down stays inside off-peak.
-2. **16:00-17:00:** No export slot is active. The battery is expected to cover house load without pulling 45.386c/kWh peak power <!-- TBC week 1: confirm battery covers house 16:00-17:00 with no 45c import -->.
+2. **16:00-17:00:** No export slot is active. The battery covers house load without pulling 45.386c/kWh peak power (0.0 kWh imported in this hour on every day of the reference install's first 16 days).
 3. **16:59 arm:** HA verifies `switch.goodwe_grid_export_limit_switch` is on, checks SoC, skip, storm hold, and Away Mode, and sets `number.goodwe_grid_export_limit` to `input_number.agl_max_export` (or `0` if skipped, below tonight's floor, or SoC is unavailable).
-4. **17:00-20:59 TOU discharge + HA floor guard:** The TOU slot pushes house load first and exports the remainder at up to `agl_max_export` (27c/kWh evening FiT). The moment SoC drops below tonight's floor (20% normally, 45% storm hold, 10% Away Mode, 20% Away Mode + storm hold), HA drops `number.goodwe_grid_export_limit` to `0`. Because the TOU slot has a 10% Discharge SOC limit (expected to hold at 10% on current firmware <!-- TBC week 1: confirm in-TOU Discharge SOC limit holds at 10% on this firmware -->), the battery keeps covering house load through to 21:00 instead of importing at 45.386c/kWh <!-- TBC week 1: confirm battery keeps covering house after HA stops export through to 21:00 -->.
+4. **17:00-20:59 TOU discharge + HA floor guard:** The TOU slot pushes house load first and exports the remainder at up to `agl_max_export` (27c/kWh evening FiT). The moment SoC drops below tonight's floor (20% normally, 45% storm hold, 10% Away Mode, 20% Away Mode + storm hold), HA drops `number.goodwe_grid_export_limit` to `0`. Because the TOU slot has a 10% Discharge SOC limit, the battery keeps covering house load through to 21:00 instead of importing at 45.386c/kWh. On the reference install the stop fired between 20:28 and 20:50 on normal nights, and 17:00-21:00 grid import was zero on every night.
 5. **21:01 restore:** HA restores `number.goodwe_grid_export_limit` to `agl_max_export` so daytime solar can export at 3c/kWh the next day.
 6. **00:01 reset:** Turns off `switch.goodwe_fast_charging_switch` as a safety net (experimental HACS only; wrapped in `continue_on_error: true` so native-only installs no-op cleanly) and clears `agl_skip_export` and `agl_storm_hold`. `input_boolean.away_mode` is left alone.
 
@@ -35,7 +35,7 @@ Create these in **Settings > Devices & services > Helpers** (see [prereq 04](../
 ## Install steps
 
 1. **Enable Modbus TCP and check entities:** Follow [prereq 01](../../../prerequisites/01_enable_modbus_on_inverter.md) and [prereq 05](../../../prerequisites/05_find_your_entities.md) to confirm your GoodWe entity IDs (`sensor.goodwe_battery_state_of_charge`, `number.goodwe_grid_export_limit`, `switch.goodwe_grid_export_limit_switch`, `number.goodwe_depth_of_discharge_on_grid`). Check for `_2` suffixes if you ever reinstalled the integration.
-2. **Set blackout reserve:** Set `number.goodwe_depth_of_discharge_on_grid` (or the on-grid depth-of-discharge setting in SEMS+) to `90` (10% reserve).
+2. **Set the DoD floors:** Set `number.goodwe_depth_of_discharge_on_grid` (or the on-grid depth-of-discharge setting in SEMS+) to `90` (a 10% overnight floor), and `number.goodwe_depth_of_discharge_backup` a few points higher (e.g. `95`) so something is left for an outage - see [the strategy guide](../README.md#overnight-floor-and-outage-reserve-two-dod-settings).
 3. **Create the helpers** in the table above (see [prereq 04](../../../prerequisites/04_create_helpers.md#agl-battery-rewards-helpers)).
 4. **Configure SEMS+ TOU slots:** Follow [prereq 08](../../../prerequisites/08_sems_tou_schedule.md#agl-battery-rewards-tou-schedule) to set the 11:00-15:55 charge slot (100%) and 17:00-20:59 discharge slot (100% power, 10% Discharge SOC limit).
 5. **Paste the automation:** Copy [`agl_battery_rewards.yaml`](./agl_battery_rewards.yaml) into a new HA automation via **Edit in YAML**, replace every `# EDIT:` marker BEFORE saving (HA strips comments on save), save, and flip `input_boolean.agl_enabled` on.
@@ -51,7 +51,7 @@ Notifications only fire at 16:59 (`arm`) or when the target export limit actuall
 - **`AGL: Export Held (fail-safe)`**: SoC sensor was still unavailable after the 2-minute wait; export limit set to `0` so the inverter cannot dump blindly.
 - **`AGL: Export Limit Switch Off`**: `switch.goodwe_grid_export_limit_switch` could not be turned on, so HA aborted and warned you that the inverter ignores `number.goodwe_grid_export_limit` and will export down to the TOU discharge SoC limit.
 
-If you also install [`../agl_export_revenue.yaml`](../agl_export_revenue.yaml), a **`Tonight's Export Revenue`** notification lands at 21:00 with the evening and daytime kWh and dollar breakdown. On a 48 kWh pack, modelling expects roughly 27-32 kWh/night exported in the evening window (~$7.30-$8.60 at 27c) <!-- TBC week 1: verify typical evening export kWh and nightly revenue from live meter data -->.
+If you also install [`../agl_export_revenue.yaml`](../agl_export_revenue.yaml), a **`Tonight's Export Revenue`** notification lands at 21:00 with the evening and daytime kWh and dollar breakdown. On the reference install (48 kWh pack, 10 kW export) that has been 28-33 kWh on normal nights (about $7.70-$8.90 at 27c) and 18-21 kWh on storm-hold nights. It's export revenue only - imports and the supply charge aren't in it.
 
 ## Watch out for
 
@@ -63,7 +63,7 @@ If you also install [`../agl_export_revenue.yaml`](../agl_export_revenue.yaml), 
   - If HA restarts **outside 16:58-21:00** (for example, HA was down across 21:01), the restore branch runs on `ha_start` and puts `number.goodwe_grid_export_limit` back to `agl_max_export` so daytime solar is not stuck at `0`.
 - **How to tune floors:**
   - GoodWe SoC sensors report whole integers, so `below: 20` fires when the reading hits `19%` and export stops around `19-20%`.
-  - A `10%` Away Mode floor (`agl_away_floor_soc`) sits at the 10% DoD blackout reserve, so the TOU 10% limit or DoD reserve normally stops discharge first; that is expected.
-  - If you routinely arrive at 11:00 with leftover charge on normal nights, you can edge `agl_floor_guard_soc` down a couple of points; if you routinely hit the 10% reserve before morning, raise it.
-  - Remember **storm hold is export-only**: raising `agl_storm_floor_soc` to 45% stops grid export at 45%, but overnight house loads still draw down toward the 10% blackout reserve unless you adjust DoD separately.
-- **HA-down failure mode:** Because `agl_max_export` stays armed all day until HA writes `0`, if HA is offline for the entire 17:00-21:00 evening, the inverter continues exporting down to the TOU slot's **10%** Discharge SOC limit (27c/kWh out vs 24c/kWh back, leaving only the 10% blackout reserve overnight). Check that you are comfortable with that fallback before setting the in-TOU Discharge SOC limit to 10%.
+  - A `10%` Away Mode floor (`agl_away_floor_soc`) sits at the 10% on-grid DoD floor, so the TOU 10% limit or the DoD floor normally stops discharge first; that is expected.
+  - If you routinely arrive at 11:00 with leftover charge on normal nights, you can edge `agl_floor_guard_soc` down a couple of points; if you routinely hit the DoD floor well before morning, raise it.
+  - Remember **storm hold is export-only**: raising `agl_storm_floor_soc` to 45% stops grid export at 45%, but overnight house loads still draw down toward the on-grid DoD floor unless you adjust DoD separately.
+- **HA-down failure mode:** Because `agl_max_export` stays armed all day until HA writes `0`, if HA is offline for the entire 17:00-21:00 evening, the inverter continues exporting down to the TOU slot's **10%** Discharge SOC limit (27c/kWh out vs 24c/kWh back, leaving the battery on its 10% floor for the night). Check that you are comfortable with that fallback before setting the in-TOU Discharge SOC limit to 10%.

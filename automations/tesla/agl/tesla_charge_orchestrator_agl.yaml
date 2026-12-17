@@ -10,7 +10,7 @@ description: >
 
   At 16:00: hard stop for the 45c peak and evening export window. No overnight
   trickle (overnight shoulder import is 24c and the house battery is normally at
-  its reserve by morning).
+  its DoD floor by morning).
 
   Every turn_on waits for the car to report exactly 'stopped', settles 15s,
   and re-checks before sending - Tesla rejects a start from any other state,

@@ -160,10 +160,10 @@ If you are on **AGL Battery Rewards** (QLD, Energex) instead of GloBird Zero Her
 | **End time** | `20:59` |
 | **Action / Mode** | **Discharge** |
 | **Power** | `100%` of inverter output (covers house first, exports the remainder) |
-| **Discharge SOC limit** | `10%` for **Method 4** (blackout reserve - HA stops grid export at 20% while TOU keeps covering the house; expected to hold at 10% on current firmware <!-- TBC week 1: confirm in-TOU Discharge SOC limit holds at 10% on this firmware -->); or `20%` for **Method 1 (App-only)** |
+| **Discharge SOC limit** | `10%` for **Method 4** (a backstop - HA stops grid export at 20% while TOU keeps covering the house); or `20%` for **Method 1 (App-only)** |
 | **Days / Months** | All days (Mon-Sun), all months |
 
-Also set your on-grid depth of discharge (`number.goodwe_depth_of_discharge_on_grid`, or the on-grid depth-of-discharge setting in the app) to **90%** (leaving a **10%** blackout reserve).
+Also set your on-grid depth of discharge (`number.goodwe_depth_of_discharge_on_grid`, or the on-grid depth-of-discharge setting in the app) to **90%** (a **10%** overnight floor), and set the backup (off-grid) depth of discharge a few points higher, e.g. **95%**. Only the gap between the two is kept for a blackout.
 
 ### AGL daily timing overview (Method 4)
 
