@@ -2,17 +2,17 @@
 
 Home Assistant YAML, template sensors, and strategy guides for GoodWe ESA-series inverters connected to Virtual Power Plants or dynamic wholesale energy plans.
 
-Current coverage: **GloBird Zero Hero**, with an **AGL Battery Rewards** guide in progress. The repo is structured so other providers (Amber Electric, Energy Locals, and friends) can slot in cleanly when guides for them are written.
+Current coverage: **GloBird Zero Hero** and **AGL Battery Rewards**. The repo is structured so other providers (Amber Electric, Energy Locals, and friends) can slot in cleanly when guides for them are written.
 
 This is a work in progress. Things will change. Read the disclaimer at the bottom before wiring any of this into a live inverter.
 
-**On a different VPP plan?** This repo covers GloBird Zero Hero because that's what the reference install ran on until December 2026. It has since moved to AGL Battery Rewards, and an AGL guide will follow once it has a week of live results behind it. The structure is built to take more providers (Amber, Energy Locals, OVO, whatever). If you've worked out the windows/rates/quirks for another plan and want to write it up in this style, PRs are welcome. See [Contributing](#contributing-issues-suggestions) below for how a new provider folder should be shaped.
+**On a different VPP plan?** This repo covers **GloBird Zero Hero** (what the reference install ran on until December 2026) and **AGL Battery Rewards** (what the reference install cut over to in December 2026; the AGL docs are checked against its first 16 days of live running). The structure is built to take more providers (Amber, Energy Locals, OVO, whatever). If you've worked out the windows/rates/quirks for another plan and want to write it up in this style, PRs are welcome. See [Contributing](#contributing-issues-suggestions) below for how a new provider folder should be shaped.
 
 ---
 
 ## Not using Home Assistant?
 
-If you just want to set up your Time of Use schedule in the GoodWe app and be done with it, skip the rest of this introduction and go straight to **[Method 1: App-Only Baseline](./automations/globird/method1_app_only/)**. It's a complete standalone guide. No HA, no HACS, no YAML.
+If you just want to set up your Time of Use schedule in the GoodWe app and be done with it, skip the rest of this introduction and go straight to **[GloBird Method 1: App-Only Baseline](./automations/globird/method1_app_only/)** or **[AGL Method 1: App-Only Baseline](./automations/agl/method1_app_only/)**. Both are complete standalone guides. No HA, no HACS, no YAML.
 
 ## Why this exists
 
@@ -54,6 +54,11 @@ Full explanation of each, and why Method 4 is the rounded recommendation on bala
 │   ├── ev_free_window_reminder.yaml          <- nudge yourself to plug in the EV
 │   ├── goodwe_battery_fault_alert.yaml       <- critical BMS alerts on your phone
 │   ├── goodwe_time_sync.yaml                 <- keeps the inverter clock honest
+│   ├── agl/                                  <- AGL Battery Rewards strategy + automations
+│   │   ├── README.md                         <- strategy guide + helpers overview
+│   │   ├── method1_app_only/                 <- Method 1 (app-only baseline)
+│   │   ├── method4_hybrid/                   <- Method 4 (Hybrid, recommended)
+│   │   └── agl_export_revenue.yaml           <- optional nightly export-revenue calculator
 │   ├── globird/                              <- GloBird Zero Hero strategy + automations
 │   │   ├── README.md                         <- strategy guide + helpers setup
 │   │   ├── method1_app_only/                 <- Method 1 (app-only baseline)
@@ -62,6 +67,7 @@ Full explanation of each, and why Method 4 is the rounded recommendation on bala
 │   │   ├── method4_hybrid/                   <- Method 4 (Hybrid, recommended)
 │   │   └── zero_grid_credit_watchdog.yaml    <- daily-credit protection automation
 │   ├── tesla/                                <- optional Tesla charge orchestration (Teslemetry)
+│   │   └── agl/                              <- AGL Battery Rewards variants
 │   └── advanced/                             <- optional advanced layer
 │       ├── README.md
 │       ├── battery_soc_cap_manager.yaml      <- SOC cap + fortnightly calibration charge
@@ -76,6 +82,7 @@ Full explanation of each, and why Method 4 is the rounded recommendation on bala
 │   └── 01-09 numbered guides
 └── sensors/
     ├── README.md
+    ├── agl_battery_rewards_sensors.yaml      <- AGL import/export price sensors
     ├── globird_zero_hero_sensors.yaml        <- live profit + export-price tracking
     ├── globird_cost_tracking.yaml            <- optional $/h actual-cost sensors
     └── goodwe_polarity_fix.yaml              <- corrects sign convention on affected firmware
@@ -88,6 +95,7 @@ Full explanation of each, and why Method 4 is the rounded recommendation on bala
 
 ### Provider-specific
 - **[GloBird Zero Hero strategy + automations](./automations/globird/)** - the four methods (one app-only, three HA-driven) and when to use which.
+- **[AGL Battery Rewards strategy + automations](./automations/agl/)** - Method 1 (app-only) and Method 4 (Hybrid) for AGL's 11:00-16:00 off-peak and 17:00-21:00 evening FiT windows.
 
 ### Optional advanced automations
 - **[Advanced automations](./automations/advanced/)** - protective and quality-of-life additions (battery SOC cap with fortnightly calibration charge, grid-outage load shedding, grid-voltage soaking and sag alerts, inverter thermal management, LFP calibration tracker, polarity-fix template sensor). Optional layer on top of any of the four methods.

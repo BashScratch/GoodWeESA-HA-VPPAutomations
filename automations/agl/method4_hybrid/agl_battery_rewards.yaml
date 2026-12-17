@@ -1,0 +1,333 @@
+alias: "GoodWe ESA: AGL Battery Rewards (Method 4 - Hybrid)"
+description: >-
+  Hybrid delegation strategy for AGL Battery Rewards. The SEMS+ TOU schedule
+  handles charging and discharging natively: charge 11:00-15:55 to 100% on the
+  6.6c off-peak window, and discharge 17:00-20:59 at 100% total inverter output
+  with a 10% in-TOU discharge SoC limit (DoD on-grid 90%).
+
+  HA owns the real export stop via number.goodwe_grid_export_limit: normally
+  20%, raised to 45% when storm hold is on, lowered to 10% in Away Mode (20% on
+  a storm night while away), or held at 0 on a skip or unavailable SoC. Because
+  HA drops only the grid export limit to 0, the TOU discharge slot is designed
+  to keep covering house loads until 21:00 instead of the house importing at
+  the peak rate.
+
+  Evaluates at 16:59 and re-evaluates within 16:58-21:00 whenever skip, storm
+  hold, Away Mode, or SoC-vs-floor changes, on HA restart, or when the SoC
+  sensor recovers from unavailable/unknown. Ensures
+  switch.goodwe_grid_export_limit_switch is on before relying on a limit. At
+  21:01 (or on HA restart outside 16:58-21:00) restores the export limit to
+  input_number.agl_max_export. At 00:01 clears skip and storm hold (Away Mode is
+  left alone) and turns off the fast-charging switch as a safety net. Never
+  writes select.goodwe_inverter_operation_mode.
+mode: queued
+max: 5
+
+# =============================================================================
+# REQUIRED HELPERS (create via Settings > Devices & services > Helpers):
+#   input_boolean.agl_enabled              - master on/off toggle
+#   input_boolean.agl_skip_export          - one-night skip toggle (clears 00:01)
+#   input_boolean.agl_storm_hold           - storm floor toggle (clears 00:01)
+#   input_number.agl_max_export            - site export ceiling in W (e.g. 10000)
+#   input_number.agl_floor_guard_soc       - normal evening export stop % (default 20)
+#   input_number.agl_storm_floor_soc       - storm evening export stop % (default 45)
+#   input_number.agl_away_floor_soc        - Away Mode evening export stop % (default 10)
+#   input_number.agl_away_storm_floor_soc  - Away Mode + storm hold stop % (default 20)
+#
+# OPTIONAL HELPER (Away Mode):
+#   input_boolean.away_mode                - leave uncreated (or off) if you do
+#                                            not use Away Mode; 00:01 leaves it
+#                                            untouched
+#
+# GOODWE SEMS+ TOU SETUP REQUIRED:
+#   Charge slot:
+#     Time:           11:00 - 15:55  (ends 5 min before 16:00 peak so the ~30s
+#                                     ramp-down stays in off-peak; see prereq 08)
+#     SOC target:     100%
+#     Power / Source: 100%, Grid priority
+#   Discharge slot:
+#     Time:               17:00 - 20:59
+#     Discharge Power:    100% (total inverter output: house first, grid second)
+#     Discharge SOC limit: 10% (backstop; HA owns the 20% export stop)
+#   Depth of discharge (on-grid), in the app's battery settings or via HA:
+#     90% on-grid DoD (10% overnight floor); backup DoD a few points higher
+#
+# See GLOSSARY.md for terminology and automations/agl/README.md for strategy.
+# =============================================================================
+
+triggers:
+  - trigger: time
+    at: "00:01:00"
+    id: midnight_reset
+
+  # EDIT: arm 1 minute before your evening FiT window opens (AGL QLD: 17:00)
+  - trigger: time
+    at: "16:59:00"
+    id: arm
+
+  # EDIT: restore 1 minute after your evening FiT window closes (AGL QLD: 21:00)
+  - trigger: time
+    at: "21:01:00"
+    id: window_end
+
+  # EDIT: your battery SOC sensor (check for _2 suffix)
+  - trigger: numeric_state
+    entity_id: sensor.goodwe_battery_state_of_charge
+    below: input_number.agl_floor_guard_soc
+    id: floor_guard
+
+  # EDIT: your battery SOC sensor
+  - trigger: numeric_state
+    entity_id: sensor.goodwe_battery_state_of_charge
+    below: input_number.agl_storm_floor_soc
+    id: storm_floor
+
+  # EDIT: your battery SOC sensor
+  - trigger: numeric_state
+    entity_id: sensor.goodwe_battery_state_of_charge
+    below: input_number.agl_away_floor_soc
+    id: away_floor
+
+  # EDIT: your battery SOC sensor
+  - trigger: numeric_state
+    entity_id: sensor.goodwe_battery_state_of_charge
+    below: input_number.agl_away_storm_floor_soc
+    id: away_storm_floor
+
+  - trigger: state
+    entity_id: input_boolean.agl_skip_export
+    to:
+      - "on"
+      - "off"
+    id: skip_changed
+
+  - trigger: state
+    entity_id: input_boolean.agl_storm_hold
+    to:
+      - "on"
+      - "off"
+    id: storm_changed
+
+  # EDIT: optional Away Mode toggle (safe to remove if you do not use Away Mode)
+  - trigger: state
+    entity_id: input_boolean.away_mode
+    to:
+      - "on"
+      - "off"
+    id: away_changed
+
+  - trigger: homeassistant
+    event: start
+    id: ha_start
+
+  # EDIT: your battery SOC sensor
+  - trigger: state
+    entity_id: sensor.goodwe_battery_state_of_charge
+    from:
+      - "unavailable"
+      - "unknown"
+    id: soc_back
+
+conditions: []
+
+actions:
+  - choose:
+
+      # ==========================================================
+      # 00:01 - MIDNIGHT RESET
+      # Clears single-night flags (skip and storm hold). Away Mode
+      # is multi-day so it is left alone. Fast-charging switch is
+      # turned off as a safety net (experimental HACS entity only;
+      # continue_on_error lets native-only installs no-op cleanly).
+      # ==========================================================
+      - alias: Midnight reset
+        conditions:
+          - condition: trigger
+            id: midnight_reset
+        sequence:
+          - action: switch.turn_off
+            target:
+              # EDIT: your Fast Charging Switch (experimental HACS only - safe on native installs)
+              entity_id: switch.goodwe_fast_charging_switch
+            continue_on_error: true
+          - action: input_boolean.turn_off
+            target:
+              entity_id:
+                - input_boolean.agl_skip_export
+                - input_boolean.agl_storm_hold
+
+      # ==========================================================
+      # 16:58-21:00 - EVALUATE EVENING EXPORT LIMIT
+      # Single rule:
+      #   SoC unavailable -> 0 (fail-safe)
+      #   skip on         -> 0
+      #   SoC < floor     -> 0
+      #   else            -> agl_max_export
+      # ==========================================================
+      - alias: Evaluate evening export limit
+        conditions:
+          - condition: trigger
+            id:
+              - arm
+              - floor_guard
+              - storm_floor
+              - away_floor
+              - away_storm_floor
+              - skip_changed
+              - storm_changed
+              - away_changed
+              - ha_start
+              - soc_back
+          # EDIT: adjust window bounds if your evening FiT hours differ
+          - condition: time
+            after: "16:58:00"
+            before: "21:00:00"
+          - condition: state
+            entity_id: input_boolean.agl_enabled
+            state: "on"
+        sequence:
+          # EDIT: your battery SOC sensor (here and in soc_ok / soc below)
+          - wait_template: "{{ is_number(states('sensor.goodwe_battery_state_of_charge')) }}"
+            timeout: "00:02:00"
+            continue_on_timeout: true
+
+          - variables:
+              soc_ok: "{{ is_number(states('sensor.goodwe_battery_state_of_charge')) }}"
+              soc: "{{ states('sensor.goodwe_battery_state_of_charge') | float(0) }}"
+              storm: "{{ is_state('input_boolean.agl_storm_hold', 'on') }}"
+              # EDIT: optional Away Mode toggle
+              away: "{{ is_state('input_boolean.away_mode', 'on') }}"
+              floor: >-
+                {%- if storm and away -%}{{ states('input_number.agl_away_storm_floor_soc') | float(20) }}
+                {%- elif storm -%}{{ states('input_number.agl_storm_floor_soc') | float(45) }}
+                {%- elif away -%}{{ states('input_number.agl_away_floor_soc') | float(10) }}
+                {%- else -%}{{ states('input_number.agl_floor_guard_soc') | float(20) }}
+                {%- endif -%}
+              floor_note: "{{ ' (Away Mode, storm hold)' if (storm and away) else (' (storm hold)' if storm else (' (Away Mode)' if away else '')) }}"
+              reason: >-
+                {%- if not soc_ok -%}soc_unavailable
+                {%- elif is_state('input_boolean.agl_skip_export', 'on') -%}skip
+                {%- elif soc | float(0) < floor | float(20) -%}floor
+                {%- else -%}armed{%- endif -%}
+              max_w: "{{ states('input_number.agl_max_export') | int(10000) }}"
+              target_w: "{{ max_w | int(10000) if reason == 'armed' else 0 }}"
+              # EDIT: your Grid Export Limit entity (may be _2 suffixed)
+              current_w: "{{ states('number.goodwe_grid_export_limit') | int(-1) }}"
+
+          # Export-limit switch must be on or the inverter ignores the limit
+          - alias: Ensure export-limit switch is on
+            if:
+              - condition: not
+                conditions:
+                  - condition: state
+                    # EDIT: your Grid Export Limit Switch entity
+                    entity_id: switch.goodwe_grid_export_limit_switch
+                    state: "on"
+            then:
+              - action: switch.turn_on
+                target:
+                  # EDIT: your Grid Export Limit Switch entity
+                  entity_id: switch.goodwe_grid_export_limit_switch
+                continue_on_error: true
+              # EDIT: your Grid Export Limit Switch entity
+              - wait_template: "{{ is_state('switch.goodwe_grid_export_limit_switch', 'on') }}"
+                timeout: "00:01:00"
+                continue_on_timeout: true
+
+          - if:
+              - condition: not
+                conditions:
+                  - condition: state
+                    # EDIT: your Grid Export Limit Switch entity
+                    entity_id: switch.goodwe_grid_export_limit_switch
+                    state: "on"
+            then:
+              # EDIT: your mobile app notify target
+              - action: notify.mobile_app_your_device_name
+                data:
+                  title: "AGL: Export Limit Switch Off"
+                  message: >-
+                    The grid export limit switch could not be turned on, so the
+                    inverter ignores the export limit and will export down to
+                    the TOU discharge SoC limit. Wanted
+                    {{ (target_w | int(0) / 1000) | round(1) }} kW ({{ reason }}).
+                    Toggle it on in HA and check tonight's export.
+              - stop: Export limit switch is off
+
+          - if:
+              - condition: template
+                value_template: "{{ current_w | int(-1) != target_w | int(0) }}"
+            then:
+              - action: number.set_value
+                target:
+                  # EDIT: your Grid Export Limit entity (may be _2 suffixed)
+                  entity_id: number.goodwe_grid_export_limit
+                data:
+                  value: "{{ target_w | int(0) }}"
+
+          - if:
+              - condition: template
+                value_template: "{{ trigger.id == 'arm' or current_w | int(-1) != target_w | int(0) }}"
+            then:
+              # EDIT: your mobile app notify target
+              - action: notify.mobile_app_your_device_name
+                data:
+                  title: >-
+                    {%- if reason == 'armed' -%}AGL {{ 'Armed' if trigger.id == 'arm' else 'Re-armed' }} ({{ (target_w | int(0) / 1000) | round(1) }} kW)
+                    {%- elif reason == 'skip' -%}AGL: Export Skipped
+                    {%- elif reason == 'floor' -%}AGL: Export Stopped at Floor
+                    {%- else -%}AGL: Export Held (fail-safe){%- endif -%}
+                  message: >-
+                    {%- if reason == 'armed' -%}SoC {{ soc | round(0) | int }}% - TOU discharge 17:00-20:59,
+                    export capped at {{ (target_w | int(0) / 1000) | round(1) }} kW. Tonight's floor
+                    {{ floor | float(0) | round(0) | int }}%{{ floor_note }}.
+                    {%- elif reason == 'skip' -%}Export held at 0 tonight - the battery covers the house
+                    only. Clears at midnight.
+                    {%- elif reason == 'floor' -%}SoC {{ soc | round(0) | int }}% reached tonight's floor
+                    of {{ floor | float(0) | round(0) | int }}%{{ floor_note }} - export stopped.
+                    The battery keeps covering the house.
+                    {%- else -%}SoC sensor unavailable - export limit set to 0. Check the GoodWe
+                    integration.{%- endif -%}
+
+      # ==========================================================
+      # 21:01 (OR HA RESTART OUTSIDE 16:58-21:00) - RESTORE LIMIT
+      # Restores number.goodwe_grid_export_limit to agl_max_export
+      # so daytime PV surplus can export and any missed 21:01 run
+      # across a restart is recovered automatically.
+      # ==========================================================
+      - alias: Restore site export limit
+        conditions:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: window_end
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id: ha_start
+                  - condition: not
+                    conditions:
+                      # EDIT: adjust window bounds if your evening FiT hours differ
+                      - condition: time
+                        after: "16:58:00"
+                        before: "21:00:00"
+          - condition: state
+            entity_id: input_boolean.agl_enabled
+            state: "on"
+        sequence:
+          # EDIT: your Grid Export Limit entity (may be _2 suffixed)
+          - wait_template: "{{ is_number(states('number.goodwe_grid_export_limit')) }}"
+            timeout: "00:02:00"
+            continue_on_timeout: true
+          - if:
+              - condition: numeric_state
+                # EDIT: your Grid Export Limit entity (may be _2 suffixed)
+                entity_id: number.goodwe_grid_export_limit
+                below: input_number.agl_max_export
+            then:
+              - action: number.set_value
+                target:
+                  # EDIT: your Grid Export Limit entity (may be _2 suffixed)
+                  entity_id: number.goodwe_grid_export_limit
+                data:
+                  value: "{{ states('input_number.agl_max_export') | int(10000) }}"

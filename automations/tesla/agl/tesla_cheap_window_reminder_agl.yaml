@@ -1,0 +1,80 @@
+alias: "Tesla: Cheap Window Reminder (AGL)"
+description: >
+  SOC-aware plug-in reminder for AGL Battery Rewards (11:00-16:00 off-peak at
+  6.6c/kWh). At 10:45, fires only if the car is home, unplugged, and below
+  input_number.tesla_reminder_soc_threshold. Also sends a confirmation when you
+  plug in during 11:01-16:00. Notification only - not master-gated.
+
+  Replaces both the generic ev_free_window_reminder.yaml and the GloBird
+  tesla_free_window_reminder.yaml for AGL Teslemetry users.
+mode: single
+
+# EDIT MAP: replace `yourcar` with your car's Teslemetry slug and update the
+# notify target below.
+
+triggers:
+  # EDIT: 15 min before your cheap window opens (AGL QLD: 11:00)
+  - trigger: time
+    at: "10:45:00"
+    id: pre_window_reminder
+
+  # EDIT: your car's charge cable sensor
+  - trigger: state
+    entity_id: binary_sensor.yourcar_charge_cable
+    to: "on"
+    id: car_connected_during_window
+
+conditions: []
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: pre_window_reminder
+          # EDIT: your car's device tracker
+          - condition: state
+            entity_id: device_tracker.yourcar_location
+            state: home
+          # EDIT: your car's charge cable sensor
+          - condition: state
+            entity_id: binary_sensor.yourcar_charge_cable
+            state: "off"
+          # EDIT: your car's battery level sensor
+          - condition: numeric_state
+            entity_id: sensor.yourcar_battery_level
+            below: input_number.tesla_reminder_soc_threshold
+        sequence:
+          # EDIT: your mobile app notify target
+          - action: notify.mobile_app_your_device_name
+            data:
+              title: "Cheap window in 15 min - 6.6c until 4pm"
+              message: >-
+                Tesla is at {{ states('sensor.yourcar_battery_level') }}% and
+                not plugged in. Connect now for 6.6c off-peak charging
+                (11:00-16:00).
+              data:
+                push:
+                  sound:
+                    name: default
+
+      - conditions:
+          - condition: trigger
+            id: car_connected_during_window
+          # EDIT: your cheap window (AGL QLD: 11:01-16:00)
+          - condition: time
+            after: "11:01:00"
+            before: "16:00:00"
+          # EDIT: your car's device tracker
+          - condition: state
+            entity_id: device_tracker.yourcar_location
+            state: home
+        sequence:
+          # EDIT: your mobile app notify target
+          - action: notify.mobile_app_your_device_name
+            data:
+              title: "Tesla Connected - Cheap Window Active"
+              message: >-
+                {% set op_c = '%g' | format((states('input_number.agl_import_offpeak') | float(0.06633) * 100) | round(1)) %}
+                Plugged in at {{ states('sensor.yourcar_battery_level') }}%.
+                Charging to {{ states('number.yourcar_charge_limit') }}% at
+                {{ op_c }}c.

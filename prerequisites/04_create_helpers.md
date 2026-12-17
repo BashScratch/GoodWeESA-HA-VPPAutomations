@@ -6,9 +6,10 @@ We use them so that things like the GloBird tariff rates, the daily credit, and 
 
 ## What helpers do you need?
 
-The full list lives in the strategy guide at **[automations/globird/README.md](../automations/globird/README.md#required-home-assistant-helpers)**. We don't duplicate it here because there's a six-of-them shared list plus method-specific extras, and keeping the canonical list in one place stops the two from drifting apart.
+- **GloBird Zero Hero:** The full list lives in the strategy guide at **[automations/globird/README.md](../automations/globird/README.md#required-home-assistant-helpers)**. We don't duplicate it here because there's a six-of-them shared list plus method-specific extras, and keeping the canonical list in one place stops the two from drifting apart.
+- **AGL Battery Rewards:** See the **[AGL Battery Rewards helpers](#agl-battery-rewards-helpers)** table below.
 
-This guide covers the **how**. The strategy guide covers the **what**.
+This guide covers the **how**. The tables/guides cover the **what**.
 
 ## Step 1 - Open the Helpers page
 
@@ -101,5 +102,53 @@ utility_meter:
 ## What you should have at the end of this guide
 
 All the helpers from the strategy guide created and visible on the Helpers page, with the right entity IDs. If you've got any with `_2` suffixes, fix them now - debugging "the automation isn't reading my rates" later is much harder than catching it here.
+
+---
+
+## AGL Battery Rewards helpers
+
+If you are setting up **AGL Battery Rewards** (Method 4 Hybrid, optional revenue tracker, and price sensors), create these helpers using the same UI steps above.
+
+### Method 4 core helpers (required for `agl_battery_rewards.yaml`)
+
+| Name | Entity ID | Type | Min / Max / Step | Unit | Starting value |
+|---|---|---|---|---|---|
+| AGL Enabled | `input_boolean.agl_enabled` | Toggle | - | - | `off` (flip `on` when ready) |
+| AGL Skip Export | `input_boolean.agl_skip_export` | Toggle | - | - | `off` |
+| AGL Storm Hold | `input_boolean.agl_storm_hold` | Toggle | - | - | `off` |
+| AGL Max Export | `input_number.agl_max_export` | Number (box) | 0 / 30000 / 100 | `W` | `10000` (your site limit) |
+| AGL Floor Guard SoC | `input_number.agl_floor_guard_soc` | Number (box) | 10 / 50 / 1 | `%` | `20` |
+| AGL Storm Floor SoC | `input_number.agl_storm_floor_soc` | Number (slider) | 10 / 80 / 5 | `%` | `45` |
+| AGL Away Floor SoC | `input_number.agl_away_floor_soc` | Number (box) | 10 / 50 / 1 | `%` | `10` |
+| AGL Away Storm Floor SoC | `input_number.agl_away_storm_floor_soc` | Number (slider) | 10 / 80 / 5 | `%` | `20` |
+
+### Optional Away Mode toggle
+
+| Name | Entity ID | Type | Starting value | Notes |
+|---|---|---|---|---|
+| Away Mode | `input_boolean.away_mode` | Toggle | `off` | Optional; if uncreated or off, normal floors apply every night |
+
+### Rate helpers (for `sensors/agl_battery_rewards_sensors.yaml` and revenue)
+
+Create as **Number (box)** helpers. Defaults below are the Nov 2026 Energex (QLD) quote incl GST - check your own Energy Price Fact Sheet.
+
+| Name | Entity ID | Min / Max / Step | Unit | Starting value |
+|---|---|---|---|---|
+| AGL Daily Supply | `input_number.agl_daily_supply` | 0 / 5 / 0.0001 | `AUD/day` | `1.6896` |
+| AGL Import Peak | `input_number.agl_import_peak` | 0 / 2 / 0.00001 | `AUD/kWh` | `0.45386` |
+| AGL Import Shoulder | `input_number.agl_import_shoulder` | 0 / 2 / 0.00001 | `AUD/kWh` | `0.24024` |
+| AGL Import Offpeak | `input_number.agl_import_offpeak` | 0 / 2 / 0.00001 | `AUD/kWh` | `0.06633` |
+| AGL FiT Evening | `input_number.agl_fit_evening` | 0 / 2 / 0.001 | `AUD/kWh` | `0.27` |
+| AGL FiT Other | `input_number.agl_fit_other` | 0 / 2 / 0.001 | `AUD/kWh` | `0.03` |
+
+### Optional export-revenue helpers (for `agl_export_revenue.yaml`)
+
+| Name | Entity ID | Min / Max / Step | Unit | Starting value |
+|---|---|---|---|---|
+| AGL Export Snap 0000 | `input_number.agl_export_snap_0000` | 0 / 1000000 / 0.01 | `kWh` | `0` (managed by automation) |
+| AGL Export Snap 1700 | `input_number.agl_export_snap_1700` | 0 / 1000000 / 0.01 | `kWh` | `0` (managed by automation) |
+| AGL Export Snap 2100 | `input_number.agl_export_snap_2100` | 0 / 1000000 / 0.01 | `kWh` | `0` (leave 0 before first run) |
+| AGL Export Revenue Today | `input_number.agl_export_revenue_today` | 0 / 500 / 0.01 | `AUD` | `0` |
+| AGL Export Revenue Total | `input_number.agl_export_revenue_total` | 0 / 100000 / 0.01 | `AUD` | `0` |
 
 Next: [Find your actual entity IDs in Developer Tools](./05_find_your_entities.md).

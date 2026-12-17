@@ -1,0 +1,57 @@
+alias: "Tesla: Window Summary (AGL)"
+description: >
+  5 min after the AGL cheap window closes (16:05): reports today's charge
+  result - car SOC, kWh added (from sensor.ev_charge_daily in
+  ../ev_savings_sensors.yaml), approximate km gained, cost at the 6.6c off-peak
+  rate, and the saving compared to charging at the 24c shoulder rate. Silently
+  no-ops until the meter exists, or on days under 0.5 kWh. Notification only -
+  not master-gated.
+mode: single
+
+# =============================================================================
+# REQUIRES: sensor.ev_charge_daily from ../ev_savings_sensors.yaml (utility
+# meter - needs a full HA restart after adding), plus the AGL rate helpers
+# input_number.agl_import_offpeak and input_number.agl_import_shoulder.
+#
+# EDIT MAP: replace `yourcar` with your car's Teslemetry slug and update the
+# notify target below.
+# =============================================================================
+
+triggers:
+  # EDIT: 5 min after your cheap window closes (AGL QLD: 16:00)
+  - trigger: time
+    at: "16:05:00"
+    id: summary
+
+conditions:
+  # EDIT: your car's device tracker
+  - condition: state
+    entity_id: device_tracker.yourcar_location
+    state: home
+  - condition: template
+    value_template: >-
+      {{ is_number(states('sensor.ev_charge_daily')) and
+         states('sensor.ev_charge_daily') | float(0) > 0.5 }}
+
+actions:
+  - variables:
+      kwh: "{{ states('sensor.ev_charge_daily') | float(0) | round(1) }}"
+      km: >-
+        {{ (states('sensor.ev_charge_daily') | float(0) /
+            states('input_number.tesla_efficiency_kwh_100km') | float(13) * 100) | round(0) }}
+      offpeak: "{{ states('input_number.agl_import_offpeak') | float(0.06633) }}"
+      shoulder: "{{ states('input_number.agl_import_shoulder') | float(0.24024) }}"
+      cost: "{{ (states('sensor.ev_charge_daily') | float(0) * offpeak | float(0.06633)) | round(2) }}"
+      saving: >-
+        {{ (states('sensor.ev_charge_daily') | float(0) *
+            (shoulder | float(0.24024) - offpeak | float(0.06633))) | round(2) }}
+      offpeak_c: "{{ '%g' | format((offpeak | float(0.06633) * 100) | round(1)) }}"
+  # EDIT: your mobile app notify target
+  - action: notify.mobile_app_your_device_name
+    data:
+      title: "Tesla Window Summary (AGL)"
+      message: >-
+        Charged to {{ states('sensor.yourcar_battery_level') }}% - added
+        {{ kwh }} kWh (~{{ km }} km) at {{ offpeak_c }}c -
+        ${{ '%.2f' | format(cost | float(0)) }}, about
+        ${{ '%.2f' | format(saving | float(0)) }} less than at shoulder.

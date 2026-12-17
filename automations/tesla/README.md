@@ -2,6 +2,8 @@
 
 An optional layer on top of the GloBird Zero Hero setup for households that charge a Tesla at home. It aims the car at the free window, keeps it out of the peak window, tops it up from the house battery overnight when there's genuinely spare energy, and tells you what the whole arrangement is worth in dollars and petrol-equivalent terms.
 
+> **On AGL Battery Rewards?** See [`agl/`](./agl/) for the four AGL variants (11:00-16:00 6.6c cheap window, hard block outside 11:00-16:00, optional Car First Today toggle, no overnight trickle). Use those four instead of the GloBird four here, not alongside them.
+
 **This is an add-on, not a requirement.** Everything in the rest of this repo works without it. Install it if you have a Tesla, charge at home, and want the charging decisions made for you.
 
 ## What you need
